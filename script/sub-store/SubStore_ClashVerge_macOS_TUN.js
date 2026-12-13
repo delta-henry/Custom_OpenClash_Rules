@@ -35,9 +35,9 @@ const INI_URL =
   'https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini';
 
 const DEFAULT_OVERRIDE_EXPR = [
-  '(select(.server == "11612bj3-b76c.aws-agent.biz") | .server) = "76996bj6-09x5.apt-agent.com"',
-  '(select(.server == "b76c5sh0-fde6.aws-agent.biz") | .server) = "18233sh6-02d1.apt-agent.com"',
-  '(select(.server == "fde63gz6-1y61.aws-agent.biz") | .server) = "89571gz6-06k1.apt-agent.com"',
+  '(select(.server == "91612bj3-b76c.aws-agent.biz") | .server) = "76996bj6-09x5.apt-agent.com"',
+  '(select(.server == "b96c5sh0-fde6.aws-agent.biz") | .server) = "18233sh6-02d1.apt-agent.com"',
+  '(select(.server == "fde93gz6-1y61.aws-agent.biz") | .server) = "89571gz6-06k1.apt-agent.com"',
 ];
 
 const BASE_CONFIG = {
@@ -195,6 +195,7 @@ const BASE_CONFIG = {
       'www.bilibili.com',
       'api.bilibili.com',
       'a.w.bilicdn1.com',
+      '+.apt-agent.com',
     ],
   },
 };
