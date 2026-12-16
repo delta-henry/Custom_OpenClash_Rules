@@ -4,7 +4,7 @@
 
 > [!IMPORTANT]
 > - **公开与隐私边界**：仅本脚本、本说明文档以及内置的 3 条 `.server` 节点域名映射表达式属于公开内容；Sub-Store 运行后生成的最终 Mihomo YAML、实际订阅链接、节点信息或认证凭据均可能包含敏感数据，**请勿提交到公开仓库或公开 Gist**。
-> - **固定模板源（拒绝外部模板覆盖）**：脚本内固定请求本仓库官方 Raw 地址 `https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini`，不会读取任何外部传入的模板地址覆盖参数。
+> - **固定模板源（拒绝外部模板覆盖）**：脚本内固定请求本仓库官方 Raw 地址 `https://raw.githubusercontent.com/delta-henry/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini`，不会读取任何外部传入的模板地址覆盖参数。
 > - **验证状态与运行时接管**：本脚本已完成语法检查、Sub-Store 转换逻辑回归以及 Mihomo 离线 `-t` 与本地回环映射校验，但 **macOS 桌面 TUN 模式尚未在实机联网环境下开启验证**；运行时 `tun.enable` 及 TUN 设置状态由 **Clash Verge Rev 软件开关与设置页接管**。
 
 ---
@@ -101,4 +101,4 @@
 ## 四、许可与归属
 
 - 本脚本与说明文档随本仓库采用 [CC BY-SA 4.0（Attribution-ShareAlike 4.0 International）](../../LICENCE) 许可发布。
-- 分流规则与模板延续自 [`Aethersailor/Custom_OpenClash_Rules`](https://github.com/Aethersailor/Custom_OpenClash_Rules) 与本仓库 [`hengruili2000/Custom_OpenClash_Rules`](https://github.com/hengruili2000/Custom_OpenClash_Rules) 的 `cfg/Custom_Clash_Full.ini`。
+- 分流规则与模板延续自 [`Aethersailor/Custom_OpenClash_Rules`](https://github.com/Aethersailor/Custom_OpenClash_Rules) 与本仓库 [`delta-henry/Custom_OpenClash_Rules`](https://github.com/delta-henry/Custom_OpenClash_Rules) 的 `cfg/Custom_Clash_Full.ini`。

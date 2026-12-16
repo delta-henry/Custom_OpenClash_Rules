@@ -8,7 +8,7 @@
 在 Clash Party 的“覆写”页面导入以下地址：
 
 ```text
-https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/main/overwrite/Chunlion_OR_ClashParty.js
+https://raw.githubusercontent.com/delta-henry/Custom_OpenClash_Rules/main/overwrite/Chunlion_OR_ClashParty.js
 ```
 
 该脚本会：

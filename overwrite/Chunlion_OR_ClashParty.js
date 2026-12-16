@@ -240,7 +240,7 @@ function main(config) {
   const providers = {
     custom_us_proxy: {
       ...clone(classicalYamlAnchor),
-      url: "https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/rule/Custom_US_Proxy.yaml"
+      url: "https://raw.githubusercontent.com/delta-henry/Custom_OpenClash_Rules/refs/heads/main/rule/Custom_US_Proxy.yaml"
     },
     f1_tv: {
       ...clone(classicalYamlAnchor),

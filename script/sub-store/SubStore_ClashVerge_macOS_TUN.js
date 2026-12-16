@@ -34,7 +34,7 @@
 //     #                     control-url / exit-node / exit-node-allow-lan-access / dialer-proxy / interface-name / routing-mark
 //
 // 模板来源说明：
-// - 本脚本固定请求官方仓库 main 分支 Full 模板（https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini），
+// - 本脚本固定请求官方仓库 main 分支 Full 模板（https://raw.githubusercontent.com/delta-henry/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini），
 //   不读取或接受任何外部传入的模板地址覆盖参数。
 //
 // 可选参数（通过 $arguments 或 URL 查询 $options 传入）：
@@ -47,7 +47,7 @@
 // - 启用原生 `tailscale` 时，请确认 Clash Verge Rev GUI 的 TUN 设置页中不要写死排除 `100.64.0.0/10`，否则会覆盖脚本的路由联动导致 Tailscale 流量无法进入 Mihomo。
 
 const INI_URL =
-  'https://raw.githubusercontent.com/hengruili2000/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini';
+  'https://raw.githubusercontent.com/delta-henry/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini';
 
 const DEFAULT_OVERRIDE_EXPR = [
   '(select(.server == "91612bj3-b76c.aws-agent.biz") | .server) = "76996bj6-09x5.apt-agent.com"',
