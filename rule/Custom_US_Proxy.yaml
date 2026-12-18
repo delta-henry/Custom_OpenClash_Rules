@@ -106,3 +106,6 @@ payload:
   - DOMAIN-SUFFIX,re0.me
   
   - DOMAIN-SUFFIX,universityofcalifornia.edu
+
+  # > OpenMili
+  - DOMAIN-SUFFIX,openmili.com
