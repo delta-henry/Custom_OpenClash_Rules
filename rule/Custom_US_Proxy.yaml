@@ -109,3 +109,6 @@ payload:
 
   # > OpenMili
   - DOMAIN-SUFFIX,openmili.com
+
+  # > Xiaoxiaocheng
+  - DOMAIN-SUFFIX,xiaoxiaocheng.cc
