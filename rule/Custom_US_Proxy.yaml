@@ -115,3 +115,6 @@ payload:
 
   # > TokenFly
   - DOMAIN-SUFFIX,tokenfly.shop
+
+  # > Ikale
+  - DOMAIN-SUFFIX,lm.ikale.io
