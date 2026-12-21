@@ -24,7 +24,7 @@
 // - 填写 `tailscale: true` 或对象时启用；最终 YAML 绝不输出顶层 `tailscale` 键，而是自动完成以下联动：
 //   1. 在顶层 `proxies` 单独注入原生 `type: tailscale` 节点（默认名 `Tailscale-Node`，不进入 `InlineProxies`、不吃 `override-expr`、不泄漏进普通策略组）。
 //   2. 在 `🐟 漏网之鱼` 之前（无该组则置于 `proxy-groups` 末尾）新增独立开关组（默认 `🏠 Tailscale`，成员 `[<节点名>, 🎯 全球直连/DIRECT]`）。
-//   3. 自动从 `tun.route-exclude-address` 移除 `100.64.0.0/10`，将 `dns.nameserver-policy['+.ts.net']` 改为 `ts://<节点名>`，并保持 `+.ts.net` 在 `dns.fake-ip-filter` 中。
+//   3. 自动从 `tun.route-exclude-address` 移除 `100.64.0.0/10`，将 `dns.nameserver-policy['+.ts.net']` 改为 `ts://<节点名>`，并保持 `DOMAIN-SUFFIX,ts.net,real-ip` 在 `dns.fake-ip-filter` 中（位于 `MATCH,fake-ip` 之前）。
 //   4. 在 `rules` 最顶部前置 `DOMAIN-SUFFIX,ts.net,<组名>` 与 `IP-CIDR,100.64.0.0/10,<组名>,no-resolve`。
 // - 私有内容框示例（所有字段均可选，按需填写；严禁公开真实的 `auth-key`）：
 //   tailscale:
@@ -55,11 +55,92 @@ const DEFAULT_OVERRIDE_EXPR = [
   '(select(.server == "fde93gz6-1y61.aws-agent.biz") | .server) = "89571gz6-06k1.apt-agent.com"',
 ];
 
+// 中国大陆域名规则集：与 OpenClash「绕过中国大陆」注入 fake-ip-filter 的规则同源同参。
+// 来源 MetaCubeX/meta-rules-dat 的 geosite cn.mrs（behavior: domain / format: mrs / 43200 秒更新）。
+// OpenClash 以 `oc-cn-domain` 名称注册该 rule-provider；脚本在模板未注册同名 provider 时补充上述定义，
+// 模板已注册时直接复用模板定义，避免重名覆盖或 fake-ip-filter 出现失效引用。
+const CN_DOMAIN_RULE_SET_NAME = 'oc-cn-domain';
+const CN_DOMAIN_RULE_SET_REAL_IP = 'RULE-SET,' + CN_DOMAIN_RULE_SET_NAME + ',real-ip';
+const CN_DOMAIN_RULE_PROVIDER = {
+  type: 'http',
+  behavior: 'domain',
+  format: 'mrs',
+  url: 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs',
+  path: './providers/' + CN_DOMAIN_RULE_SET_NAME + '.mrs',
+  interval: 43200,
+};
+
+// fake-ip-filter 在 rule 模式下不支持通配符域名写法；原过滤项中的单层/多层通配符
+// （`*` 仅匹配一级标签，`+.` 才含根域及所有层级）原样放入 inline domain provider，
+// 由 trie 按与原 fake-ip-filter 相同语义匹配，避免把 `*.x` 误改成 `DOMAIN-SUFFIX,x`。
+const FAKE_IP_FILTER_WILDCARD_PROVIDER_NAME = 'oc-fake-ip-filter-wildcard';
+const FAKE_IP_FILTER_WILDCARD_PROVIDER = {
+  type: 'inline',
+  behavior: 'domain',
+  payload: [
+    '*.invalid',
+    '*.localhost',
+    '*.test',
+    'stun.*.*',
+    'stun.*.*.*',
+    '*.example',
+    'time.*.com',
+    'time.*.gov',
+    'time.*.apple.com',
+    'time1.*.com',
+    'time2.*.com',
+    'time3.*.com',
+    'time4.*.com',
+    'time5.*.com',
+    'time6.*.com',
+    'time7.*.com',
+    'ntp.*.com',
+    'ntp1.*.com',
+    'ntp2.*.com',
+    'ntp3.*.com',
+    'ntp4.*.com',
+    'ntp5.*.com',
+    'ntp6.*.com',
+    'ntp7.*.com',
+    '*.*.*.srv.nintendo.net',
+    '*.*.stun.playstation.net',
+    'xbox.*.*.microsoft.com',
+    '*.*.xboxlive.com',
+    '*.ipv6.microsoft.com',
+    'teredo.*.*.*',
+    'teredo.*.*',
+  ],
+};
+
+const TS_NET_REAL_IP_RULE = 'DOMAIN-SUFFIX,ts.net,real-ip';
+const FAKE_IP_MATCH_RULE = 'MATCH,fake-ip';
+
 const BASE_CONFIG = {
   mode: 'rule',
   profile: {
     'store-selected': true,
     'store-fake-ip': true,
+  },
+  // 第一轮优化：域名嗅探。fake-ip-filter 返回真实 IP 的连接缺少域名信息，
+  // 启用嗅探（HTTP/TLS/QUIC，override-destination）后可由 Host/SNI 恢复域名分流；
+  // skip-domain 保留 Tailscale（+.ts.net）、Apple 推送与米家设备的兼容。
+  sniffer: {
+    enable: true,
+    'force-dns-mapping': true,
+    'parse-pure-ip': true,
+    'override-destination': true,
+    sniff: {
+      HTTP: {
+        ports: ['80', '8080-8880'],
+      },
+      TLS: {
+        ports: ['443', '8443'],
+      },
+      QUIC: {
+        ports: ['443', '8443'],
+      },
+    },
+    'skip-domain': ['Mijia Cloud', '+.push.apple.com', '+.ts.net'],
   },
   tun: {
     enable: false,
@@ -119,98 +200,50 @@ const BASE_CONFIG = {
       '+.arpa': 'system',
       '+.ts.net': 'system',
     },
-    'fake-ip-filter-mode': 'blacklist',
+    // 第一轮优化：fake-ip-filter 改用 rule 模式，按顺序匹配；未命中的域名最后由 MATCH,fake-ip 兜底，
+    // 等价于原 blacklist（列出的域名返回真实 IP，其余使用 Fake-IP）。先写入需要 Fake-IP 的例外，
+    // 避免被后面的大陆域名规则集改成真实 IP 而丢失域名分流。
+    'fake-ip-filter-mode': 'rule',
     'fake-ip-filter': [
-      '+.lan',
-      '+.localdomain',
-      '*.invalid',
-      '*.localhost',
-      '*.test',
-      '+.local',
-      '+.home.arpa',
-      '+.ts.net',
-      '+.msftncsi.com',
-      '+.msftconnecttest.com',
-      '*.time.edu.cn',
-      '*.ntp.org.cn',
-      '+.pool.ntp.org',
-      '+.bilivideo.com',
-      '+.douyinvod.com',
-      'captive.apple.com',
-      'connect.rom.miui.com',
-      'wifi.vivo.com.cn',
-      'connectivitycheck.platform.hicloud.com',
-      '+.feishu.cn',
-      '+.dingtalk.com',
-      '+.chat.bilibili.com',
-      'stun.*.*',
-      'stun.*.*.*',
-      '*.example',
-      'time.apple.com',
-      'time.*.com',
-      'time.*.gov',
-      'time.*.edu.cn',
-      'time.*.apple.com',
-      'time1.*.com',
-      'time2.*.com',
-      'time3.*.com',
-      'time4.*.com',
-      'time5.*.com',
-      'time6.*.com',
-      'time7.*.com',
-      'ntp.*.com',
-      'ntp1.*.com',
-      'ntp2.*.com',
-      'ntp3.*.com',
-      'ntp4.*.com',
-      'ntp5.*.com',
-      'ntp6.*.com',
-      'ntp7.*.com',
-      'time1.cloud.tencent.com',
-      'swscan.apple.com',
-      'mesu.apple.com',
-      'music.163.com',
-      '*.music.163.com',
-      '*.126.net',
-      'musicapi.taihe.com',
-      'music.taihe.com',
-      'songsearch.kugou.com',
-      'trackercdn.kugou.com',
-      '*.kuwo.cn',
-      'api-jooxtt.sanook.com',
-      'api.joox.com',
-      'y.qq.com',
-      '*.y.qq.com',
-      'streamoc.music.tc.qq.com',
-      'mobileoc.music.tc.qq.com',
-      'isure.stream.qqmusic.qq.com',
-      'dl.stream.qqmusic.qq.com',
-      'aqqmusic.tc.qq.com',
-      'amobile.music.tc.qq.com',
-      'localhost.ptlogin2.qq.com',
-      '*.xiami.com',
-      '*.music.migu.cn',
-      'music.migu.cn',
-      '+.wotgame.cn',
-      '+.wggames.cn',
-      '+.wowsgame.cn',
-      '+.wargaming.net',
-      '*.*.*.srv.nintendo.net',
-      '*.*.stun.playstation.net',
-      'xbox.*.*.microsoft.com',
-      '*.*.xboxlive.com',
-      '*.ipv6.microsoft.com',
-      'teredo.*.*.*',
-      'teredo.*.*',
-      'speedtest.cros.wr.pvp.net',
-      '+.jjvip8.com',
-      'www.douyu.com',
-      'activityapi.huya.com',
-      'activityapi.huya.com.w.cdngslb.com',
-      'www.bilibili.com',
-      'api.bilibili.com',
-      'a.w.bilicdn1.com',
-      '+.apt-agent.com',
+      // 需要代理或依赖域名规则的 Google 中国域名：优先返回 Fake-IP。
+      'DOMAIN-SUFFIX,googleapis.cn,fake-ip',
+      'GEOSITE,google-cn,fake-ip',
+      'DOMAIN-SUFFIX,google.cn,fake-ip',
+      'DOMAIN-SUFFIX,gstatic.cn,fake-ip',
+      'DOMAIN-SUFFIX,g.cn,fake-ip',
+      // 模板中走代理策略组的其他域名（Bing/Copilot、Zoom、苹果服务）。
+      'DOMAIN-SUFFIX,bing.com,fake-ip',
+      'DOMAIN-SUFFIX,zoom.com.cn,fake-ip',
+      'DOMAIN-SUFFIX,apple.com.cn,fake-ip',
+      'DOMAIN-SUFFIX,icloud.com.cn,fake-ip',
+      // cn.mrs 收录的 DNS/IP 探测域名：保持 Fake-IP，避免查询落入国内解析器。
+      'DOMAIN-SUFFIX,browserleaks.com,fake-ip',
+      'DOMAIN-SUFFIX,whoami.akamai.net,fake-ip',
+      'DOMAIN-SUFFIX,whatismyip.akamai.com,fake-ip',
+      // 大陆域名规则集：返回真实 IP（与 OpenClash「绕过中国大陆」同源）。
+      CN_DOMAIN_RULE_SET_REAL_IP,
+      // 以下由原 fake-ip-filter 项等价转换（未被 oc-cn-domain 覆盖的本地与例外域名；重复项已去除）。
+      'DOMAIN-SUFFIX,lan,real-ip',
+      'DOMAIN-SUFFIX,localdomain,real-ip',
+      'DOMAIN-SUFFIX,local,real-ip',
+      'DOMAIN-SUFFIX,home.arpa,real-ip',
+      TS_NET_REAL_IP_RULE,
+      'DOMAIN-SUFFIX,msftncsi.com,real-ip',
+      'DOMAIN-SUFFIX,msftconnecttest.com,real-ip',
+      'DOMAIN-SUFFIX,pool.ntp.org,real-ip',
+      'DOMAIN,captive.apple.com,real-ip',
+      'DOMAIN,time.apple.com,real-ip',
+      'DOMAIN,swscan.apple.com,real-ip',
+      'DOMAIN,mesu.apple.com,real-ip',
+      'DOMAIN,api-jooxtt.sanook.com,real-ip',
+      'DOMAIN-SUFFIX,wargaming.net,real-ip',
+      'DOMAIN,speedtest.cros.wr.pvp.net,real-ip',
+      'DOMAIN-SUFFIX,jjvip8.com,real-ip',
+      'DOMAIN-SUFFIX,apt-agent.com,real-ip',
+      // 含单层/多层通配符的原过滤项：语义无法用 DOMAIN-SUFFIX 等价表达，放入 inline domain provider。
+      'RULE-SET,' + FAKE_IP_FILTER_WILDCARD_PROVIDER_NAME + ',real-ip',
+      // 其余域名继续使用 Fake-IP 兜底。
+      FAKE_IP_MATCH_RULE,
     ],
   },
 };
@@ -1153,8 +1186,14 @@ function compileIni(text, nodeSources) {
     ].filter((cidr) => cidr !== '100.64.0.0/10');
     config.dns['nameserver-policy']['+.ts.net'] =
       'ts://' + tailscale.proxy.name;
-    if (!config.dns['fake-ip-filter'].includes('+.ts.net')) {
-      config.dns['fake-ip-filter'].push('+.ts.net');
+    // rule 模式下 ts.net 的真实 IP 例外是规则条目，必须位于 MATCH,fake-ip 之前。
+    if (!config.dns['fake-ip-filter'].includes(TS_NET_REAL_IP_RULE)) {
+      const matchIndex = config.dns['fake-ip-filter'].indexOf(FAKE_IP_MATCH_RULE);
+      config.dns['fake-ip-filter'].splice(
+        matchIndex >= 0 ? matchIndex : config.dns['fake-ip-filter'].length,
+        0,
+        TS_NET_REAL_IP_RULE
+      );
     }
 
     finalRules = dedupeStrings([
@@ -1194,6 +1233,35 @@ function compileIni(text, nodeSources) {
   requireCondition(
     finalRules[finalRules.length - 1].startsWith('MATCH,'),
     '最后一条规则必须是 FINAL/MATCH'
+  );
+
+  // fake-ip-filter 的 rule 模式以 RULE-SET,oc-cn-domain,real-ip 引用大陆域名集合，必须存在同名 rule-provider：
+  // 模板已注册时直接复用其定义，缺失时按 OpenClash 同源参数补充，避免生成失效引用。
+  if (
+    Object.prototype.hasOwnProperty.call(ruleProviders, CN_DOMAIN_RULE_SET_NAME)
+  ) {
+    requireCondition(
+      ['domain', 'classical'].includes(
+        ruleProviders[CN_DOMAIN_RULE_SET_NAME].behavior
+      ),
+      '模板已注册的规则集 ' +
+        CN_DOMAIN_RULE_SET_NAME +
+        ' 的 behavior 必须为 domain 或 classical，否则 fake-ip-filter 引用会失效'
+    );
+  } else {
+    ruleProviders[CN_DOMAIN_RULE_SET_NAME] = clone(CN_DOMAIN_RULE_PROVIDER);
+  }
+
+  // 通配符过滤项由脚本内置 inline domain provider 承载；同名规则集冲突时直接报错，避免匹配静默失效。
+  requireCondition(
+    !Object.prototype.hasOwnProperty.call(
+      ruleProviders,
+      FAKE_IP_FILTER_WILDCARD_PROVIDER_NAME
+    ),
+    '规则集名称冲突: ' + FAKE_IP_FILTER_WILDCARD_PROVIDER_NAME
+  );
+  ruleProviders[FAKE_IP_FILTER_WILDCARD_PROVIDER_NAME] = clone(
+    FAKE_IP_FILTER_WILDCARD_PROVIDER
   );
 
   config['proxy-groups'] = groups;
