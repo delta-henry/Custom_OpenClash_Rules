@@ -1,6 +1,8 @@
 // Sub-Store「文件管理」独立文件脚本：为 macOS Clash Verge Rev 生成 Mihomo YAML（适配桌面 TUN 与 DNS）。
 // 运行位置：Sub-Store「文件管理」-> 新建/编辑「本地」文件（内容填 {}，或填写 YAML 格式的 proxy-providers / proxies）并挂载本脚本。
-// 请勿在本脚本内硬编码私人订阅链接、机场域名、Gist 信息、本机端口、控制器或物理网卡名称。
+// 请勿在本脚本内硬编码私人订阅链接、机场域名、Gist 信息、控制器或物理网卡名称。
+// 本脚本仅在 macOS TUN 生成逻辑中内置一个固定指向本机 127.0.0.1:45150 的独立节点
+//（KR-Oracle-Tsubasa-HY2，type: socks5，udp: false），不包含任何认证凭据或私人信息。
 //
 // 注入节点来源的三种方式（任选其一，可组合）：
 // 1. 订阅参数传入 Sub-Store 组合/订阅名（推荐，适合分享脚本且无需暴露节点 URL）：
@@ -114,6 +116,19 @@ const FAKE_IP_FILTER_WILDCARD_PROVIDER = {
 
 const TS_NET_REAL_IP_RULE = 'DOMAIN-SUFFIX,ts.net,real-ip';
 const FAKE_IP_MATCH_RULE = 'MATCH,fake-ip';
+
+// macOS TUN 桌面适配专用独立节点：仅指向本机现有 Tsubasa + HY2 Mixed 代理，
+// 仅挂载到现有 `🚀 手动选择` 组末尾供手动选择，不参与自动测速/负载均衡/故障转移。
+// 45150 仅验证过 HTTPS，socks5 UDP ASSOCIATE 能力未验证，故显式关闭 udp。
+const LOCAL_TSUBASA_NODE_NAME = 'KR-Oracle-Tsubasa-HY2';
+const LOCAL_TSUBASA_NODE = {
+  name: LOCAL_TSUBASA_NODE_NAME,
+  type: 'socks5',
+  server: '127.0.0.1',
+  port: 45150,
+  udp: false,
+};
+const LOCAL_TSUBASA_PROVIDER_BASE_NAME = 'TsubasaLocal';
 
 const BASE_CONFIG = {
   mode: 'rule',
@@ -396,6 +411,18 @@ function dedupeStrings(items) {
     }
   }
   return result;
+}
+
+function filterMatchesProxyName(filter, proxyName) {
+  if (typeof filter !== 'string' || !filter.trim()) return true;
+  return filter.split('`').some((pattern) => {
+    try {
+      return new RegExp(pattern).test(proxyName);
+    } catch (_) {
+      // 无法用 JS 解析的表达式交给 Mihomo 运行时处理，保守放行避免误报。
+      return true;
+    }
+  });
 }
 
 function normalizeOverrideExprList(rawValue, fieldName) {
@@ -987,6 +1014,21 @@ function compileIni(text, nodeSources) {
       ? nodeSources.knownProxyNames
       : new Set();
 
+  const configProxyProviders = clone(nodeSources.proxyProviders);
+  let localProviderName = '';
+  if (hasInlineProxies) {
+    // 仅当用户节点保留在顶层 proxies（如 override-expr: []）时，顶层节点会被
+    // include-all-proxies 组统一收录；为避免本机节点被自动组/地区过滤器误收，
+    // 此模式改由专用 inline provider 承载，只挂到 `🚀 手动选择` 的 use 列表。
+    localProviderName = uniqueProviderName(
+      configProxyProviders,
+      LOCAL_TSUBASA_PROVIDER_BASE_NAME
+    );
+    configProxyProviders[localProviderName] = {
+      type: 'inline',
+      payload: [clone(LOCAL_TSUBASA_NODE)],
+    };
+  }
   if (hasInlineProxies) {
     config.proxies = clone(nodeSources.proxies);
   }
@@ -997,8 +1039,12 @@ function compileIni(text, nodeSources) {
     );
     config.proxies = [clone(tailscale.proxy)];
   }
-  if (providers.length > 0) {
-    config['proxy-providers'] = clone(nodeSources.proxyProviders);
+  if (!hasInlineProxies) {
+    const baseProxies = Array.isArray(config.proxies) ? config.proxies : [];
+    config.proxies = [...baseProxies, clone(LOCAL_TSUBASA_NODE)];
+  }
+  if (Object.keys(configProxyProviders).length > 0) {
+    config['proxy-providers'] = configProxyProviders;
   }
 
   const groups = [];
@@ -1144,8 +1190,60 @@ function compileIni(text, nodeSources) {
   const names = new Set(groups.map((group) => group.name));
   requireCondition(names.size === groups.length, 'INI 有重复代理组名称');
 
+  requireCondition(
+    !names.has(LOCAL_TSUBASA_NODE_NAME),
+    '本机节点名与已有代理组重名: ' + LOCAL_TSUBASA_NODE_NAME
+  );
+  requireCondition(
+    !knownProxyNames.has(LOCAL_TSUBASA_NODE_NAME),
+    '本机节点名与已有节点重名，拒绝覆盖: ' + LOCAL_TSUBASA_NODE_NAME
+  );
+  requireCondition(
+    !Object.prototype.hasOwnProperty.call(
+      nodeSources.proxyProviders || {},
+      LOCAL_TSUBASA_NODE_NAME
+    ),
+    '本机节点名与已有节点提供者重名: ' + LOCAL_TSUBASA_NODE_NAME
+  );
+  const manualGroup = groups.find((group) => group.name === '🚀 手动选择');
+  requireCondition(
+    manualGroup && manualGroup.type === 'select',
+    '缺少可用于挂载本机节点的 🚀 手动选择 select 策略组'
+  );
+  if (hasInlineProxies) {
+    requireCondition(
+      filterMatchesProxyName(manualGroup.filter, LOCAL_TSUBASA_NODE_NAME),
+      '🚀 手动选择 的过滤器会隐藏本机节点，拒绝生成不完整配置'
+    );
+    manualGroup.use = dedupeStrings([
+      ...(manualGroup.use || []),
+      localProviderName,
+    ]);
+  } else {
+    manualGroup.proxies = dedupeStrings([
+      ...(manualGroup.proxies || []),
+      LOCAL_TSUBASA_NODE_NAME,
+    ]);
+  }
+  for (const group of groups) {
+    if (group.type === 'select') continue;
+    requireCondition(
+      !(group.proxies || []).includes(LOCAL_TSUBASA_NODE_NAME),
+      '自动策略组不能引用本机节点: ' + group.name
+    );
+    requireCondition(
+      !(group.use || []).includes(localProviderName),
+      '自动策略组不能引用本机节点提供者: ' + group.name
+    );
+  }
+
   let finalRules = rules;
   if (tailscale) {
+    requireCondition(
+      tailscale.proxy.name !== LOCAL_TSUBASA_NODE_NAME &&
+        tailscale.groupName !== LOCAL_TSUBASA_NODE_NAME,
+      'tailscale 配置与内置本机节点重名: ' + LOCAL_TSUBASA_NODE_NAME
+    );
     requireCondition(
       !names.has(tailscale.proxy.name),
       'tailscale.name 与已有代理组重名: ' + tailscale.proxy.name
@@ -1212,6 +1310,7 @@ function compileIni(text, nodeSources) {
   ]);
   const proxyTargets = new Set([
     ...ruleTargets,
+    LOCAL_TSUBASA_NODE_NAME,
     ...(tailscale ? [tailscale.proxy.name] : []),
   ]);
   for (const group of groups) {
