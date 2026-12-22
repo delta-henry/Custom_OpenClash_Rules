@@ -15,23 +15,20 @@
 //   默认启用；可在私有文件「原始内容」顶层通过 `override-expr` 控制：
 //   1. 省略顶层 `override-expr`：自动启用内置默认映射（内联节点会自动封装为原生 `type: inline` provider `InlineProxies`）。
 //   2. 填写非空数组 `override-expr: [...]`：完全替换为你的自定义表达式。
-//   3. 填写空数组 `override-expr: []`：禁用内置默认映射（未启用 `tailscale` 时内联节点恢复顶层 `proxies` + `include-all-proxies: true`；启用 `tailscale` 时为防节点泄漏仍封装为不带 `override-expr` 的 `InlineProxies`）。
+//   3. 填写空数组 `override-expr: []`：禁用内置默认映射（内联节点恢复顶层 `proxies` + `include-all-proxies: true`）。
 // - 最终 YAML 绝不输出顶层 `override-expr`，而是合并写入各 provider 的 `override.override-expr` 由 Mihomo 原生执行
 //   （全局在先、单 provider 在后并按完全相同字符串去重，保留 `udp`、`additional-prefix` 等已有字段；单 provider 写 `override-expr: []` 可单独豁免）。
 //
-// 可选 Mihomo 原生 Tailscale 入口（仅从私有 Sub-Store 文件原始内容 $content 顶层 `tailscale` 读取）：
-// - 未配置、`tailscale: false/null` 或 `tailscale: { enable: false }`（也支持 `enabled: false`）时完全关闭，生成结果与默认完全一致。
-// - 填写 `tailscale: true` 或对象时启用；最终 YAML 绝不输出顶层 `tailscale` 键，而是自动完成以下联动：
-//   1. 在顶层 `proxies` 单独注入原生 `type: tailscale` 节点（默认名 `Tailscale-Node`，不进入 `InlineProxies`、不吃 `override-expr`、不泄漏进普通策略组）。
-//   2. 在 `🐟 漏网之鱼` 之前（无该组则置于 `proxy-groups` 末尾）新增独立开关组（默认 `🏠 Tailscale`，成员 `[<节点名>, 🎯 全球直连/DIRECT]`）。
-//   3. 自动从 `tun.route-exclude-address` 移除 `100.64.0.0/10`，将 `dns.nameserver-policy['+.ts.net']` 改为 `ts://<节点名>`，并保持 `DOMAIN-SUFFIX,ts.net,real-ip` 在 `dns.fake-ip-filter` 中（位于 `MATCH,fake-ip` 之前）。
-//   4. 在 `rules` 最顶部前置 `DOMAIN-SUFFIX,ts.net,<组名>` 与 `IP-CIDR,100.64.0.0/10,<组名>,no-resolve`。
-// - 私有内容框示例（所有字段均可选，按需填写；严禁公开真实的 `auth-key`）：
-//   tailscale:
-//     hostname: mihomo-macos
-//     auth-key: tskey-auth-xxxxxxxx
-//     # 可选自定义/透传字段：name / group-name / state-dir / ephemeral / udp / accept-routes / ip-version
-//     #                     control-url / exit-node / exit-node-allow-lan-access / dialer-proxy / interface-name / routing-mark
+// 官方 Tailscale App 兼容说明：
+// - 本脚本不配置 Mihomo 原生 Tailscale 节点，也不输出顶层 `tailscale` 键或 `ts://` DNS；
+//   旧版私有文件「原始内容」中残留的顶层 `tailscale` 字段会被安全忽略，不会注入节点或写入最终 YAML。
+// - 保留官方 Tailscale App 运行所需系统分域解析与 TUN 路由绕行：`route-exclude-address` 保留 `100.64.0.0/10`
+//   （同时覆盖 MagicDNS `100.100.100.100`）、`nameserver-policy['+.ts.net']` 使用 `system`、
+//   `fake-ip-filter` 在 `MATCH,fake-ip` 之前保留 `DOMAIN-SUFFIX,ts.net,real-ip`，
+//   并在 `sniffer.skip-domain` 中跳过 `+.ts.net`。
+// - 在 `rules` 顶部仅前置官方 Tailscale App 的进程（`Tailscale`、`io.tailscale.ipn.macsys.network-extension`）、
+//   默认 UDP 41641 端口组合条件与官方控制面/DERP 域名（`tailscale.com`、`tailscale.io`）`DIRECT` 规则，
+//   不放行全局 UDP 或无关网段。
 //
 // 模板来源说明：
 // - 本脚本固定请求官方仓库 main 分支 Full 模板（https://raw.githubusercontent.com/delta-henry/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini），
@@ -44,7 +41,8 @@
 // Clash Verge Rev 运行时接管说明：
 // - 导入后请在 Clash Verge Rev 中开启「服务模式」并通过 GUI 的 TUN 开关控制开关；本脚本输出的 tun.enable 为 false。
 // - Clash Verge Rev 的本地监听端口、外部控制器、全局模式与已保存的 TUN 设置页字段优先级高于配置文件。
-// - 启用原生 `tailscale` 时，请确认 Clash Verge Rev GUI 的 TUN 设置页中不要写死排除 `100.64.0.0/10`，否则会覆盖脚本的路由联动导致 Tailscale 流量无法进入 Mihomo。
+// - 使用官方 Tailscale App 时，请确认 Clash Verge Rev GUI 的 TUN 设置页未覆盖或移除脚本中的 `100.64.0.0/10` 路由排除，
+//   否则 Tailscale 的 MagicDNS 与节点流量可能被 Mihomo TUN 接管。
 
 const INI_URL =
   'https://raw.githubusercontent.com/delta-henry/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini';
@@ -115,6 +113,19 @@ const FAKE_IP_FILTER_WILDCARD_PROVIDER = {
 const TS_NET_REAL_IP_RULE = 'DOMAIN-SUFFIX,ts.net,real-ip';
 const FAKE_IP_MATCH_RULE = 'MATCH,fake-ip';
 
+// 官方 Tailscale App 专属直连规则：仅精确匹配官方 macOS 进程、Tailscale 默认 UDP 41641
+// 端口与官方控制面/DERP 域名，避免控制面、DERP 与点对点 UDP 被普通代理策略误捕获；
+// 不放行全局 UDP 或无关网段（macOS 27 若进程匹配失效，41641 端口规则作为受限兜底）。
+// 注：100.64.0.0/10 与 *.ts.net 已由 TUN route-exclude + system DNS + real-ip 兼容，不重复添加规则。
+const OFFICIAL_TAILSCALE_APP_DIRECT_RULES = [
+  'PROCESS-NAME,Tailscale,DIRECT',
+  'PROCESS-NAME,io.tailscale.ipn.macsys.network-extension,DIRECT',
+  'AND,((NETWORK,UDP),(SRC-PORT,41641)),DIRECT',
+  'AND,((NETWORK,UDP),(DST-PORT,41641)),DIRECT',
+  'DOMAIN-SUFFIX,tailscale.com,DIRECT',
+  'DOMAIN-SUFFIX,tailscale.io,DIRECT',
+];
+
 const BASE_CONFIG = {
   mode: 'rule',
   profile: {
@@ -123,7 +134,7 @@ const BASE_CONFIG = {
   },
   // 第一轮优化：域名嗅探。fake-ip-filter 返回真实 IP 的连接缺少域名信息，
   // 启用嗅探（HTTP/TLS/QUIC，override-destination）后可由 Host/SNI 恢复域名分流；
-  // skip-domain 保留 Tailscale（+.ts.net）、Apple 推送与米家设备的兼容。
+  // skip-domain 保留官方 Tailscale App（+.ts.net）、Apple 推送与米家设备的兼容。
   sniffer: {
     enable: true,
     'force-dns-mapping': true,
@@ -149,6 +160,8 @@ const BASE_CONFIG = {
     'auto-detect-interface': true,
     'strict-route': false,
     'dns-hijack': ['any:53', 'tcp://any:53'],
+    // 100.64.0.0/10 同时覆盖官方 Tailscale App 节点地址与 MagicDNS 100.100.100.100，
+    // 从 TUN 路由排除后交由系统/Tailscale utun 处理，避免 DNS 劫持或路由冲突。
     'route-exclude-address': [
       '10.0.0.0/8',
       '100.64.0.0/10',
@@ -198,6 +211,7 @@ const BASE_CONFIG = {
       '+.localdomain': 'system',
       '+.home.arpa': 'system',
       '+.arpa': 'system',
+      // 官方 Tailscale App 的 *.ts.net 由系统解析器（Tailscale MagicDNS）处理。
       '+.ts.net': 'system',
     },
     // 第一轮优化：fake-ip-filter 改用 rule 模式，按顺序匹配；未命中的域名最后由 MATCH,fake-ip 兜底，
@@ -227,6 +241,7 @@ const BASE_CONFIG = {
       'DOMAIN-SUFFIX,localdomain,real-ip',
       'DOMAIN-SUFFIX,local,real-ip',
       'DOMAIN-SUFFIX,home.arpa,real-ip',
+      // 官方 Tailscale App：MagicDNS 的 *.ts.net 返回真实 IP，且必须位于 MATCH,fake-ip 之前。
       TS_NET_REAL_IP_RULE,
       'DOMAIN-SUFFIX,msftncsi.com,real-ip',
       'DOMAIN-SUFFIX,msftconnecttest.com,real-ip',
@@ -262,48 +277,6 @@ const INLINE_RULE_TYPES = [
   'PROCESS-NAME',
   'PROCESS-PATH',
 ];
-
-const TAILSCALE_DEFAULTS = {
-  name: 'Tailscale-Node',
-  groupName: '🏠 Tailscale',
-  hostname: 'mihomo-macos',
-  'state-dir': './tailscale',
-  ephemeral: false,
-  udp: true,
-  'accept-routes': false,
-  'ip-version': 'ipv4-prefer',
-};
-
-const TAILSCALE_ALLOWED_KEYS = new Set([
-  'enable',
-  'enabled',
-  'name',
-  'group-name',
-  'type',
-  'hostname',
-  'state-dir',
-  'ephemeral',
-  'udp',
-  'accept-routes',
-  'ip-version',
-  'auth-key',
-  'control-url',
-  'exit-node',
-  'exit-node-allow-lan-access',
-  'dialer-proxy',
-  'interface-name',
-  'routing-mark',
-]);
-
-const TAILSCALE_IP_VERSIONS = [
-  'dual',
-  'ipv4',
-  'ipv6',
-  'ipv4-prefer',
-  'ipv6-prefer',
-];
-
-const RESERVED_TARGETS = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS']);
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -440,327 +413,6 @@ function resolveGlobalOverrideExprs(rawDoc) {
   return normalizeOverrideExprList(rawValue, 'override-expr');
 }
 
-function readNonEmptyStringField(obj, key, defaultValue, prefix) {
-  if (
-    !Object.prototype.hasOwnProperty.call(obj, key) ||
-    obj[key] === undefined ||
-    obj[key] === null
-  ) {
-    return defaultValue;
-  }
-  requireCondition(
-    typeof obj[key] === 'string' && obj[key].trim().length > 0,
-    prefix + '.' + key + ' 必须为非空字符串'
-  );
-  return obj[key].trim();
-}
-
-function readOptionalNonEmptyStringField(obj, key, prefix) {
-  if (
-    !Object.prototype.hasOwnProperty.call(obj, key) ||
-    obj[key] === undefined ||
-    obj[key] === null
-  ) {
-    return '';
-  }
-  requireCondition(
-    typeof obj[key] === 'string',
-    prefix + '.' + key + ' 必须为字符串'
-  );
-  return obj[key].trim();
-}
-
-function readBooleanField(obj, key, defaultValue, prefix) {
-  if (
-    !Object.prototype.hasOwnProperty.call(obj, key) ||
-    obj[key] === undefined ||
-    obj[key] === null
-  ) {
-    return defaultValue;
-  }
-  requireCondition(
-    typeof obj[key] === 'boolean',
-    prefix + '.' + key + ' 必须为布尔值'
-  );
-  return obj[key];
-}
-
-function readOptionalBooleanField(obj, key, prefix) {
-  if (
-    !Object.prototype.hasOwnProperty.call(obj, key) ||
-    obj[key] === undefined ||
-    obj[key] === null
-  ) {
-    return undefined;
-  }
-  requireCondition(
-    typeof obj[key] === 'boolean',
-    prefix + '.' + key + ' 必须为布尔值'
-  );
-  return obj[key];
-}
-
-function readOptionalNonNegativeIntField(obj, key, prefix) {
-  if (
-    !Object.prototype.hasOwnProperty.call(obj, key) ||
-    obj[key] === undefined ||
-    obj[key] === null
-  ) {
-    return undefined;
-  }
-  requireCondition(
-    typeof obj[key] === 'number' &&
-      Number.isInteger(obj[key]) &&
-      obj[key] >= 0,
-    prefix + '.' + key + ' 必须为非负整数'
-  );
-  return obj[key];
-}
-
-function resolveTailscaleConfig(rawDoc) {
-  if (!Object.prototype.hasOwnProperty.call(rawDoc, 'tailscale')) {
-    return null;
-  }
-  const rawValue = rawDoc.tailscale;
-  if (rawValue === undefined || rawValue === null || rawValue === false) {
-    return null;
-  }
-  let rawTailscale;
-  if (rawValue === true) {
-    rawTailscale = {};
-  } else {
-    requireCondition(
-      isPlainObject(rawValue),
-      'tailscale 必须为布尔值、null 或对象'
-    );
-    rawTailscale = rawValue;
-  }
-
-  const hasEnable =
-    Object.prototype.hasOwnProperty.call(rawTailscale, 'enable') &&
-    rawTailscale.enable !== undefined &&
-    rawTailscale.enable !== null;
-  const hasEnabled =
-    Object.prototype.hasOwnProperty.call(rawTailscale, 'enabled') &&
-    rawTailscale.enabled !== undefined &&
-    rawTailscale.enabled !== null;
-  if (hasEnable) {
-    requireCondition(
-      typeof rawTailscale.enable === 'boolean',
-      'tailscale.enable 必须为布尔值'
-    );
-  }
-  if (hasEnabled) {
-    requireCondition(
-      typeof rawTailscale.enabled === 'boolean',
-      'tailscale.enabled 必须为布尔值'
-    );
-  }
-  if (hasEnable && hasEnabled) {
-    requireCondition(
-      rawTailscale.enable === rawTailscale.enabled,
-      'tailscale.enable 与 tailscale.enabled 冲突'
-    );
-  }
-  if (rawTailscale.enable === false || rawTailscale.enabled === false) {
-    return null;
-  }
-
-  for (const key of Object.keys(rawTailscale)) {
-    requireCondition(
-      TAILSCALE_ALLOWED_KEYS.has(key),
-      'tailscale 包含不支持的字段: ' + key
-    );
-  }
-
-  if (
-    Object.prototype.hasOwnProperty.call(rawTailscale, 'type') &&
-    rawTailscale.type !== undefined &&
-    rawTailscale.type !== null
-  ) {
-    requireCondition(
-      rawTailscale.type === 'tailscale',
-      'tailscale.type 必须为 tailscale'
-    );
-  }
-
-  const proxyName = readNonEmptyStringField(
-    rawTailscale,
-    'name',
-    TAILSCALE_DEFAULTS.name,
-    'tailscale'
-  );
-  const groupName = readNonEmptyStringField(
-    rawTailscale,
-    'group-name',
-    TAILSCALE_DEFAULTS.groupName,
-    'tailscale'
-  );
-  requireCondition(
-    !/[\r\n]/.test(proxyName),
-    'tailscale.name 不能包含换行符'
-  );
-  requireCondition(
-    !/[,\r\n]/.test(groupName),
-    'tailscale.group-name 不能包含逗号或换行符'
-  );
-  requireCondition(
-    !RESERVED_TARGETS.has(proxyName),
-    'tailscale.name 不能使用内置保留目标名: ' + proxyName
-  );
-  requireCondition(
-    !RESERVED_TARGETS.has(groupName),
-    'tailscale.group-name 不能使用内置保留目标名: ' + groupName
-  );
-  requireCondition(
-    proxyName !== groupName,
-    'tailscale.name 不能与 tailscale.group-name 同名: ' + proxyName
-  );
-
-  const hostname = readNonEmptyStringField(
-    rawTailscale,
-    'hostname',
-    TAILSCALE_DEFAULTS.hostname,
-    'tailscale'
-  );
-  const stateDir = readNonEmptyStringField(
-    rawTailscale,
-    'state-dir',
-    TAILSCALE_DEFAULTS['state-dir'],
-    'tailscale'
-  );
-  const ephemeral = readBooleanField(
-    rawTailscale,
-    'ephemeral',
-    TAILSCALE_DEFAULTS.ephemeral,
-    'tailscale'
-  );
-  const udp = readBooleanField(
-    rawTailscale,
-    'udp',
-    TAILSCALE_DEFAULTS.udp,
-    'tailscale'
-  );
-  const acceptRoutes = readBooleanField(
-    rawTailscale,
-    'accept-routes',
-    TAILSCALE_DEFAULTS['accept-routes'],
-    'tailscale'
-  );
-  const ipVersion = readNonEmptyStringField(
-    rawTailscale,
-    'ip-version',
-    TAILSCALE_DEFAULTS['ip-version'],
-    'tailscale'
-  );
-  requireCondition(
-    TAILSCALE_IP_VERSIONS.includes(ipVersion),
-    'tailscale.ip-version 仅支持 ' + TAILSCALE_IP_VERSIONS.join(' / ')
-  );
-
-  const proxy = {
-    name: proxyName,
-    type: 'tailscale',
-    hostname,
-    'state-dir': stateDir,
-    ephemeral,
-    udp,
-    'accept-routes': acceptRoutes,
-    'ip-version': ipVersion,
-  };
-
-  const authKey = readOptionalNonEmptyStringField(
-    rawTailscale,
-    'auth-key',
-    'tailscale'
-  );
-  if (authKey) proxy['auth-key'] = authKey;
-
-  const controlUrl = readOptionalNonEmptyStringField(
-    rawTailscale,
-    'control-url',
-    'tailscale'
-  );
-  if (controlUrl) {
-    requireCondition(
-      /^https?:\/\//i.test(controlUrl),
-      'tailscale.control-url 必须以 http:// 或 https:// 开头'
-    );
-    proxy['control-url'] = controlUrl;
-  }
-
-  const exitNode = readOptionalNonEmptyStringField(
-    rawTailscale,
-    'exit-node',
-    'tailscale'
-  );
-  if (exitNode) proxy['exit-node'] = exitNode;
-
-  const exitNodeAllowLan = readOptionalBooleanField(
-    rawTailscale,
-    'exit-node-allow-lan-access',
-    'tailscale'
-  );
-  if (exitNodeAllowLan !== undefined) {
-    proxy['exit-node-allow-lan-access'] = exitNodeAllowLan;
-  }
-
-  const dialerProxy = readOptionalNonEmptyStringField(
-    rawTailscale,
-    'dialer-proxy',
-    'tailscale'
-  );
-  if (dialerProxy) {
-    requireCondition(
-      dialerProxy !== proxyName && dialerProxy !== groupName,
-      'tailscale.dialer-proxy 不能指向自身节点或策略组: ' + dialerProxy
-    );
-    proxy['dialer-proxy'] = dialerProxy;
-  }
-
-  const interfaceName = readOptionalNonEmptyStringField(
-    rawTailscale,
-    'interface-name',
-    'tailscale'
-  );
-  if (interfaceName) proxy['interface-name'] = interfaceName;
-
-  const routingMark = readOptionalNonNegativeIntField(
-    rawTailscale,
-    'routing-mark',
-    'tailscale'
-  );
-  if (routingMark !== undefined) proxy['routing-mark'] = routingMark;
-
-  return {
-    groupName,
-    proxy,
-  };
-}
-
-function collectKnownProxyNames(proxies, proxyProviders) {
-  const names = new Set();
-  for (const item of proxies || []) {
-    if (isPlainObject(item) && typeof item.name === 'string' && item.name.trim()) {
-      names.add(item.name.trim());
-    }
-  }
-  for (const provider of Object.values(proxyProviders || {})) {
-    if (isPlainObject(provider) && Array.isArray(provider.payload)) {
-      for (const item of provider.payload) {
-        if (
-          isPlainObject(item) &&
-          typeof item.name === 'string' &&
-          item.name.trim()
-        ) {
-          names.add(item.name.trim());
-        }
-      }
-    }
-  }
-  return names;
-}
-
 function applyGlobalOverrideExpr(
   providerConfig,
   providerName,
@@ -824,7 +476,7 @@ function applyGlobalOverrideExpr(
 
 async function resolveNodeSources(rawDoc, args, options, fileMeta) {
   const globalOverrideExprs = resolveGlobalOverrideExprs(rawDoc);
-  const tailscale = resolveTailscaleConfig(rawDoc);
+  // 旧版私有输入中残留的顶层 tailscale 字段会被忽略，不参与节点注入、DNS 或路由生成。
   if (
     rawDoc['proxy-providers'] !== undefined &&
     rawDoc['proxy-providers'] !== null
@@ -949,11 +601,8 @@ async function resolveNodeSources(rawDoc, args, options, fileMeta) {
     proxies.push(...producedProxies);
   }
 
-  const knownProxyNames = collectKnownProxyNames(proxies, proxyProviders);
-
-  // 启用全局 override-expr 或启用原生 tailscale 时，普通内联节点统一封装进 InlineProxies，
-  // 避免在 override-expr: [] 模式下普通策略组启用 include-all-proxies 导致顶层 Tailscale 节点泄漏。
-  if (proxies.length > 0 && (globalOverrideExprs.length > 0 || tailscale)) {
+  // 启用全局 override-expr 时，普通内联节点统一封装进 InlineProxies，由 Mihomo 原生执行映射。
+  if (proxies.length > 0 && globalOverrideExprs.length > 0) {
     const inlineName = uniqueProviderName(proxyProviders, 'InlineProxies');
     const inlineProvider = {
       type: 'inline',
@@ -973,7 +622,7 @@ async function resolveNodeSources(rawDoc, args, options, fileMeta) {
     '未配置节点来源：请通过 #source_name=...、#provider_url=... 或本地文件内容（proxy-providers / proxies）提供节点'
   );
 
-  return { proxyProviders, proxies, tailscale, knownProxyNames };
+  return { proxyProviders, proxies };
 }
 
 function compileIni(text, nodeSources) {
@@ -981,21 +630,8 @@ function compileIni(text, nodeSources) {
   const providers = Object.keys(nodeSources.proxyProviders || {});
   const hasInlineProxies =
     Array.isArray(nodeSources.proxies) && nodeSources.proxies.length > 0;
-  const tailscale = nodeSources.tailscale || null;
-  const knownProxyNames =
-    nodeSources.knownProxyNames instanceof Set
-      ? nodeSources.knownProxyNames
-      : new Set();
-
   if (hasInlineProxies) {
     config.proxies = clone(nodeSources.proxies);
-  }
-  if (tailscale) {
-    requireCondition(
-      !hasInlineProxies,
-      '启用 tailscale 时普通内联节点必须已隔离到 InlineProxies'
-    );
-    config.proxies = [clone(tailscale.proxy)];
   }
   if (providers.length > 0) {
     config['proxy-providers'] = clone(nodeSources.proxyProviders);
@@ -1144,64 +780,10 @@ function compileIni(text, nodeSources) {
   const names = new Set(groups.map((group) => group.name));
   requireCondition(names.size === groups.length, 'INI 有重复代理组名称');
 
-  let finalRules = rules;
-  if (tailscale) {
-    requireCondition(
-      !names.has(tailscale.proxy.name),
-      'tailscale.name 与已有代理组重名: ' + tailscale.proxy.name
-    );
-    requireCondition(
-      !names.has(tailscale.groupName),
-      'tailscale.group-name 与已有代理组重名: ' + tailscale.groupName
-    );
-    requireCondition(
-      !knownProxyNames.has(tailscale.proxy.name),
-      'tailscale.name 与已有节点重名: ' + tailscale.proxy.name
-    );
-    requireCondition(
-      !knownProxyNames.has(tailscale.groupName),
-      'tailscale.group-name 与已有节点重名: ' + tailscale.groupName
-    );
-
-    const directGroup = names.has('🎯 全球直连') ? '🎯 全球直连' : 'DIRECT';
-    const tailscaleGroup = {
-      name: tailscale.groupName,
-      type: 'select',
-      proxies: [tailscale.proxy.name, directGroup],
-    };
-
-    // 保持现有 INI 策略组相对顺序不变；优先放在 `🐟 漏网之鱼` 之前（便于与业务分流组同区切换），无该组时置于末尾。
-    const finalGroupIndex = groups.findIndex(
-      (group) => group.name === '🐟 漏网之鱼'
-    );
-    if (finalGroupIndex >= 0) {
-      groups.splice(finalGroupIndex, 0, tailscaleGroup);
-    } else {
-      groups.push(tailscaleGroup);
-    }
-    names.add(tailscale.groupName);
-
-    config.tun['route-exclude-address'] = config.tun[
-      'route-exclude-address'
-    ].filter((cidr) => cidr !== '100.64.0.0/10');
-    config.dns['nameserver-policy']['+.ts.net'] =
-      'ts://' + tailscale.proxy.name;
-    // rule 模式下 ts.net 的真实 IP 例外是规则条目，必须位于 MATCH,fake-ip 之前。
-    if (!config.dns['fake-ip-filter'].includes(TS_NET_REAL_IP_RULE)) {
-      const matchIndex = config.dns['fake-ip-filter'].indexOf(FAKE_IP_MATCH_RULE);
-      config.dns['fake-ip-filter'].splice(
-        matchIndex >= 0 ? matchIndex : config.dns['fake-ip-filter'].length,
-        0,
-        TS_NET_REAL_IP_RULE
-      );
-    }
-
-    finalRules = dedupeStrings([
-      'DOMAIN-SUFFIX,ts.net,' + tailscale.groupName,
-      'IP-CIDR,100.64.0.0/10,' + tailscale.groupName + ',no-resolve',
-      ...rules,
-    ]);
-  }
+  const finalRules = dedupeStrings([
+    ...OFFICIAL_TAILSCALE_APP_DIRECT_RULES,
+    ...rules,
+  ]);
 
   const ruleTargets = new Set([
     ...names,
@@ -1210,13 +792,9 @@ function compileIni(text, nodeSources) {
     'REJECT-DROP',
     'PASS',
   ]);
-  const proxyTargets = new Set([
-    ...ruleTargets,
-    ...(tailscale ? [tailscale.proxy.name] : []),
-  ]);
   for (const group of groups) {
     for (const target of group.proxies || []) {
-      requireCondition(proxyTargets.has(target), '代理组引用不存在: ' + target);
+      requireCondition(ruleTargets.has(target), '代理组引用不存在: ' + target);
     }
   }
   for (const rule of finalRules) {
