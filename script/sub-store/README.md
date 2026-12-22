@@ -3,7 +3,7 @@
 本目录仅公开通用的 **Sub-Store「文件管理」脚本** 与本说明文档，用于将本仓库 `main` 分支的 Full 分流模板转换为适配 **macOS Clash Verge Rev（Mihomo 内核）** 的配置 YAML。
 
 > [!IMPORTANT]
-> - **公开与隐私边界**：仅本脚本、本说明文档以及内置的 3 条 `.server` 节点域名映射表达式属于公开内容；脚本不含认证凭据，仅内置一个固定指向本机 `127.0.0.1:45150` 的 macOS TUN 独立节点 `KR-Oracle-Tsubasa-HY2`。Sub-Store 运行后生成的最终 Mihomo YAML、实际订阅链接、节点信息或认证凭据均可能包含敏感数据，**请勿提交到公开仓库或公开 Gist**。
+> - **公开与隐私边界**：仅本脚本、本说明文档以及内置的 3 条 `.server` 节点域名映射表达式属于公开内容；Sub-Store 运行后生成的最终 Mihomo YAML、实际订阅链接、节点信息或认证凭据均可能包含敏感数据，**请勿提交到公开仓库或公开 Gist**。
 > - **固定模板源（拒绝外部模板覆盖）**：脚本内固定请求本仓库官方 Raw 地址 `https://raw.githubusercontent.com/delta-henry/Custom_OpenClash_Rules/refs/heads/main/cfg/Custom_Clash_Full.ini`，不会读取任何外部传入的模板地址覆盖参数。
 > - **验证状态与运行时接管**：本脚本已完成语法检查、Sub-Store 转换逻辑回归以及 Mihomo 离线 `-t` 与本地回环映射校验，但 **macOS 桌面 TUN 模式尚未在实机联网环境下开启验证**；运行时 `tun.enable` 及 TUN 设置状态由 **Clash Verge Rev 软件开关与设置页接管**。
 
@@ -62,9 +62,8 @@
 ## 二、macOS 桌面端配置与 Clash Verge Rev 接管说明
 
 ### 1. 相比路由器基线的桌面适配调整
-- **移除路由器与本机写死项**：除下方 `KR-Oracle-Tsubasa-HY2` 固定使用的本机 `127.0.0.1:45150` 外，不写入其他静态代理端口、外部控制器监听地址、局域网共享开关、局域网 DNS 监听端口、`dns.ipv6` 强制关闭项、物理网卡名、私人订阅 URL 或认证凭据。
+- **移除路由器与本机写死项**：不写入静态代理端口、外部控制器监听地址、局域网共享开关、局域网 DNS 监听端口、`dns.ipv6` 强制关闭项、物理网卡名、私人订阅 URL 或认证凭据。
 - **macOS 桌面 TUN 基础配置**：
-  - 内置独立本机节点 `KR-Oracle-Tsubasa-HY2`（`type: socks5`、`server: 127.0.0.1`、`port: 45150`、`udp: false`），仅追加到现有 `🚀 手动选择` 策略组末尾供手动选择；不新建策略组、不覆盖同名原节点（重名时拒绝生成）、不改变默认选择，也不加入 `url-test`/`fallback`/`load-balance` 等自动策略组或地区过滤器。仅在 `127.0.0.1:45150` 的本机 Tsubasa + HY2 Mixed 代理运行且监听正常时可用；45150 仅验证过 HTTPS，socks5 UDP 未验证，故关闭 UDP。若原始内容启用 `override-expr: []` 且节点保留在顶层 `proxies`，该本机节点会改由专用 inline provider `TsubasaLocal` 承载，且仅被 `🚀 手动选择` 的 `use` 引用，避免被 `include-all-proxies` 与过滤器误收。
   - `tun.enable: false`（由 Clash Verge Rev 软件开关在运行时接管）。
   - 保留 `stack: mixed`、`auto-route: true`、`auto-detect-interface: true`、`strict-route: false`、`dns-hijack: ['any:53', 'tcp://any:53']`，不写死 `device`（由 Mihomo 在 macOS 自动分配可用 `utun` 接口）。
   - 通过 `route-exclude-address` 排除 RFC1918 私网、CGNAT `100.64.0.0/10`、链路本地、组播网段及 IPv6 `fc00::/7`、`fe80::/10`、`ff00::/8`，降低与局域网设备、企业 VPN / Overlay 网络的路由冲突。
@@ -92,9 +91,8 @@
    - 默认启用（省略顶层 `override-expr`）：`provider_url` 自动写入 `udp: true` 与 3 条内置 `.server` 映射；组合/订阅内联节点自动封装为原生 `type: inline` provider（`InlineProxies`）。
    - 显式禁用（顶层 `override-expr: []`）：`provider_url` 仅保留 `override: { udp: true }`；内联节点恢复输出顶层 `proxies` 与 `include-all-proxies: true`。
    - 显式替换与单独豁免：顶层非空 `override-expr` 完全替换默认映射；已有相同映射的手填 provider 按精确字符串去重、不重复输出；保留 `udp`、`additional-prefix` 等已有字段；手填 provider 写 `override-expr: []` 可单独豁免；非法格式或缺失节点来源均拒绝并返回 502。
-3. **规则与代理组完整性**：输出保持 Full 模板全部 `61` 个 `proxy-groups`（含位于 `💰 金融服务` 之前的 `📈 券商与行情`）、`69` 条 `rules`（含 `Custom_Brokerage_Market` 与 `GEOSITE,ibkr` 规则，末尾为 `MATCH,🐟 漏网之鱼`）与 `14` 个 `rule-providers`。
-4. **本机独立节点回归（脱敏样例）**：默认模式与 `override-expr: []` 模式均生成 `KR-Oracle-Tsubasa-HY2`（`socks5`、`127.0.0.1:45150`、`udp: false`），仅在现有 `🚀 手动选择` 组可见（默认模式为 `proxies` 末项，`override-expr: []` 模式为 `use: [TsubasaLocal]`），默认选中项保持 `🇭🇰 香港节点`；原 `VLESS`/`HY2` 示例节点保留；重复执行结果一致且引用不重复；同名原节点存在时拒绝生成；合成 `url-test`/`fallback`/`load-balance` 模板下自动组均不包含本机节点；本机 45150 无监听时离线 `-t` 与策略组加载仍正常（本机 `verge-mihomo v1.19.35` 验证）。
-5. **Mihomo 离线 `-t` 与本地回环映射实测**：在隔离临时目录预置只读 geo 数据库与 4 个合成节点（3 个目标节点 + 1 个无关节点），保持 `tun.enable: false` 且无代理监听端口运行 Mihomo（`v1.19.33 darwin arm64`）：
+3. **规则与代理组完整性**：输出保持 Full 模板全部 `61` 个 `proxy-groups`（含位于 `💰 金融服务` 之前的 `📈 券商与行情`）、`68` 条 `rules`（含 `Custom_Brokerage_Market` 与 `GEOSITE,ibkr` 规则，末尾为 `MATCH,🐟 漏网之鱼`）与 `12` 个 `rule-providers`。
+4. **Mihomo 离线 `-t` 与本地回环映射实测**：在隔离临时目录预置只读 geo 数据库与 4 个合成节点（3 个目标节点 + 1 个无关节点），保持 `tun.enable: false` 且无代理监听端口运行 Mihomo（`v1.19.33 darwin arm64`）：
    - 默认 `provider_url`、默认 `type: inline` 与禁用态内联配置 `-t` 均输出 `test is successful`。
    - 启动仅绑定 `127.0.0.1` 临时回环控制端口的离线验证实例（配合后置探测表达式验证真实 `.server` 改写结果）：`http` provider 与 `type: inline` provider 均确认 3 个目标节点的 `.server` 按内置表达式顺序完成精准替换、无关节点保持原样未受影响，且对应地区策略组按规则筛选收纳（未启动 TUN、未改动系统网络；**实机启用 TUN 的联网行为尚未测试**）。
 
