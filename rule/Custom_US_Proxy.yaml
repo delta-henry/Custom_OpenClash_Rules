@@ -118,3 +118,6 @@ payload:
 
   # > Ikale
   - DOMAIN-SUFFIX,lm.ikale.io
+
+  # > LazyCat
+  - DOMAIN-SUFFIX,lazycat.wiki
