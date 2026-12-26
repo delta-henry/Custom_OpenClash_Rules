@@ -121,3 +121,6 @@ payload:
 
   # > LazyCat
   - DOMAIN-SUFFIX,lazycat.wiki
+
+  # > shlii
+  - DOMAIN-SUFFIX,shlii.io
