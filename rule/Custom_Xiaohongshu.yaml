@@ -1,0 +1,14 @@
+payload:
+  # 小红书 / RedNote（v2fly geosite xiaohongshu 全量域名）
+  - '+.redelight.cn'
+  - '+.rednote.com'
+  - '+.rednote.com.my'
+  - '+.rednotecdn.com'
+  - '+.rnote.com'
+  - '+.xiaohongshu.com'
+  - '+.xhscdn.com'
+  - '+.xhscdn.net'
+  - '+.xhslink.com'
+  - '+.xhsrcdn.com'
+  - '+.askdiandian.com'
+  - '+.diandianlife.top'
